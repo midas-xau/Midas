@@ -425,11 +425,21 @@ const saveD=()=>LS.set('draw',D);
 const pushHist=()=>{S.hist2.push(JSON.stringify(D));if(S.hist2.length>60)S.hist2.shift();undoVis()};
 const undoVis=()=>$('#undo').classList.toggle('on',$('#tools').classList.contains('on')&&(S.hist2.length>0||!!S.placing));
 function setTool(t){S.tool=t;S.placing=null;$('#finish').style.display='none';$$('#tools button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
- if(t!=='cursor'){select(null);toast(t==='path'?'Tap points one by one':TOOLS[t]===1?'Tap on the chart':'Tap first point')}undoVis();req()}
-function place(q){
- if(!S.placing)S.placing={type:S.tool,pts:[]};const P=S.placing;P.pts.push(q);
- if(P.type==='path'){$('#finish').style.display='block';undoVis();req();return}
- if(P.pts.length>=TOOLS[P.type])finish();else toast(P.pts.length===1?'Tap second point':'Tap third point (channel width)');undoVis();req()}
+ if(t!=='cursor'){select(null);toast('Tap on the chart')}undoVis();req()}
+function place(q,x,y){
+ /* one tap = full drawing with a default size, then drag the handles to adjust */
+ const t=S.tool,P=(dx,dy)=>toPt(x+dx,y+dy)||q;let pts;
+ switch(t){
+  case'hline':case'hray':case'vline':pts=[q];break;
+  case'rect':pts=[q,P(90,50)];break;
+  case'fib':pts=[q,P(90,90)];break;
+  case'measure':pts=[q,P(90,-50)];break;
+  case'channel':pts=[q,P(110,-50),P(55,25)];break;
+  case'path':pts=[q,P(45,-40),P(90,-10)];break;
+  case'long':pts=[q,P(90,40)];break;
+  case'short':pts=[q,P(90,-40)];break;
+  default:pts=[q,P(90,-50)]}
+ S.placing={type:t,pts};finish()}
 function finish(){
  const P=S.placing;S.placing=null;$('#finish').style.display='none';
  if(!P||(P.type==='path'&&P.pts.length<2)){setTool('cursor');return}
@@ -458,7 +468,7 @@ function hitAny(x,y){if(S.hide)return null;for(let i=D.length-1;i>=0;i--)if(hitD
 c1.subscribeClick(p=>{
  if(!p.point)return;if(S.dragged){S.dragged=false;return}
  const{x,y}=p.point;
- if(S.tool!=='cursor'){let q=toPt(x,y);if(!q)return;q=snap(q,x);place(q);return}
+ if(S.tool!=='cursor'){let q=toPt(x,y);if(!q)return;q=snap(q,x);place(q,x,y);return}
  select(hitAny(x,y))});
 /* کشیدن رسم انتخاب‌شده */
 const cel=$('#c1');
@@ -524,7 +534,7 @@ $('#sh-st').addEventListener('click',e=>{
 let STR=LS.get('strats',{});
 function renderStrats(){$('#stratSel').innerHTML='<option value="">Saved strategies…</option>'+Object.keys(STR).map(k=>{const o=document.createElement('option');o.value=k;o.textContent=k;return o.outerHTML}).join('')}
 $('#saveStrat').onclick=()=>{const n=$('#stratName').value.trim();if(!n){toast('Enter a name');return}STR[n]=JSON.parse(JSON.stringify(R));LS.set('strats',STR);renderStrats();$('#stratSel').value=n;toast('Saved')};
-$('#stratSel').onchange=e=>{const n=e.target.value;if(!STR[n])return;R=JSON.parse(JSON.stringify(STR[n]));$('#stratName').value=n;saveR();renderRules();runBT(false)};
+$('#stratSel').onchange=e=>{const n=e.target.value;if(!STR[n])return;R=JSON.parse(JSON.stringify(STR[n]));$('#stratName').value=n;saveR();renderRules();if(S.btOn)runBT(false)};
 $('#delStrat').onclick=()=>{const n=$('#stratSel').value;if(!n)return;delete STR[n];LS.set('strats',STR);renderStrats();toast('Deleted')};
 
 /* ---------- بک‌تست ---------- */
@@ -549,9 +559,6 @@ function runBT(show){
    if(d){const en=B[i+1].open,dist=E.slType==='atr'?A[i]*E.sl:E.sl;
     if(isFinite(dist)&&dist>0)pos={d,en,ei:i+1,et:B[i+1].time,sl:en-d*dist,tp:E.rr>0?en+d*dist*E.rr:0,dist}}}}
  if(live&&n>1){const i=n-1,t=B[i].time;if(t!==S.lastAlert&&inSess(t)){const l=sL(i),s=sS(i);if(l!==s){S.lastAlert=t;toast(l?'BUY signal':'SELL signal',true);if(R.sound)beep()}}}
- const M=[];T.forEach(t=>{M.push({time:t.et,position:t.d>0?'belowBar':'aboveBar',color:t.d>0?'#089981':'#f23645',shape:t.d>0?'arrowUp':'arrowDown'});M.push({time:t.xt,position:t.d>0?'aboveBar':'belowBar',color:t.pnl>0?'#2962ff':'#ff9800',shape:'circle'})});
- if(pos)M.push({time:pos.et,position:pos.d>0?'belowBar':'aboveBar',color:'#f0b429',shape:pos.d>0?'arrowUp':'arrowDown',text:'Open'});
- M.sort((a,b)=>a.time-b.time);candle.setMarkers(M);lineMain.setMarkers(S.ct==='line'?M:[]);
  S.res={T,pos};if(show||$('#sh-res').classList.contains('on'))renderRes();if(show)openSheet('res')}
 function renderRes(){
  if(!S.res)return;const{T,pos}=S.res;ensureEq();
@@ -573,7 +580,7 @@ function renderRes(){
 let actx=null;
 function beep(){try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.4)}catch(e){}}
 document.addEventListener('touchend',()=>{if(!actx){try{actx=new(window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}}},{once:true});
-$('#runBtn').onclick=()=>runBT(true);
+$('#runBtn').onclick=()=>{S.btOn=true;runBT(true)};
 
 /* ---------- داده ---------- */
 /* live feeds: Binance Futures XAUUSDT (tracks spot gold), fallback PAXG spot */
@@ -606,12 +613,12 @@ function openWs(iv,g,hi){
 function applyTick(){
  raf=0;const b=pend;if(!b)return;const B=S.bars,last=B[B.length-1];if(!last)return;
  if(b.time===last.time){B[B.length-1]=b;updMainLast(false);const now=Date.now();if(now-tick>1000){tick=now;updIndLast()}}
- else if(b.time>last.time){B.push(b);updMainLast(true);drawInd();runBT(false)}
+ else if(b.time>last.time){B.push(b);updMainLast(true);drawInd();if(S.btOn)runBT(false)}
  if(hoverI<0)legend();req()}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.src==='live'&&(!S.ws||S.ws.readyState>1))loadLive()});
 function refresh(fit){
  c1.applyOptions({timeScale:{secondsVisible:sec()<60}});
- setMain();drawInd();runBT(false);
+ setMain();drawInd();if(S.btOn)runBT(false);
  if(fit){ts().applyOptions({barSpacing:7,rightOffset:6});ts().scrollToRealTime()}req()}
 
 /* MetaTrader file */
@@ -650,7 +657,7 @@ function closeSheets(){SHEETS.forEach(s=>$('#sh-'+s).classList.remove('on'));$('
 const toggleSheet=n=>$('#sh-'+n).classList.contains('on')?closeSheets():openSheet(n);
 $('#scrim').onclick=closeSheets;
 $('#symBtn').onclick=()=>toggleSheet('tf');$('#indBtn').onclick=()=>toggleSheet('ind');$('#moreBtn').onclick=()=>toggleSheet('more');$('#stBtn').onclick=()=>toggleSheet('st');
-$('#resBtn').onclick=()=>{if(!S.res)runBT(false);openSheet('res')};
+$('#resBtn').onclick=()=>openSheet('res');
 $$('.sheet').forEach(sh=>{let y0=null;sh.addEventListener('touchstart',e=>{y0=sh.scrollTop<=0?e.touches[0].clientY:null},{passive:true});
  sh.addEventListener('touchend',e=>{if(y0!==null&&e.changedTouches[0].clientY-y0>80&&!(sh.classList.contains('panel')&&wide()))closeSheets();y0=null},{passive:true})});
 $('#tfGrid').innerHTML=TFS.map(x=>`<button data-tf="${x[0]}">${x[1]}</button>`).join('');
@@ -658,7 +665,7 @@ const mark=(sel,attr,val)=>$$(sel+' button').forEach(b=>b.classList.toggle('on',
 function syncUI(){mark('#tfGrid','tf',S.tf);mark('#ctGrid','ct',S.ct);mark('#oscGrid','o',I.osc);mark('#srcGrid','src',S.src);mark('#histGrid','h',S.hist);mark('#themeGrid','th',S.theme);
  $('#tfLbl').textContent=TF[S.tf].short;$('#liveOpts').hidden=S.src!=='live';$('#fileOpts').hidden=S.src!=='file';legend()}
 $('#tfGrid').onclick=e=>{const t=e.target.dataset.tf;if(!t)return;S.tf=t;LS.set('tf',t);syncUI();closeSheets();S.src==='live'?loadLive():applyFile(true)};
-$('#ctGrid').onclick=e=>{const c=e.target.dataset.ct;if(!c)return;S.ct=c;LS.set('ct',c);syncUI();closeSheets();if(S.bars.length){setMain();legend();runBT(false);req()}};
+$('#ctGrid').onclick=e=>{const c=e.target.dataset.ct;if(!c)return;S.ct=c;LS.set('ct',c);syncUI();closeSheets();if(S.bars.length){setMain();legend();req()}};
 $('#oscGrid').onclick=e=>{const o=e.target.dataset.o;if(!o)return;I.osc=o;LS.set('ind',I);syncUI();drawInd()};
 $('#themeGrid').onclick=e=>{const t=e.target.dataset.th;if(!t)return;S.theme=t;LS.set('theme',t);syncUI();applyTheme()};
 $('#srcGrid').onclick=e=>{const s=e.target.dataset.src;if(!s||s===S.src)return;S.src=s;syncUI();if(s==='live'){closeSheets();loadLive()}else{closeWs();S.gen++;dot('');applyFile(true)}};
